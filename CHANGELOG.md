@@ -1,5 +1,9 @@
 # Changelog
 
+## v??.?.? (20??-??-??)
+
+* [Support e2e metadata version 2.0 of web UI (#78)](https://github.com/nextcloud/encryption-recovery-tools/pull/78)
+
 ## v35.0.0 (2026-10-17)
 
 * [Support e2e metadata version 2.1 (#75)](https://github.com/nextcloud/encryption-recovery-tools/pull/75)
