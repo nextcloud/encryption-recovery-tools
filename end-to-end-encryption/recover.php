@@ -629,69 +629,72 @@
 				// extract parts of the metadata
 				$parts = explode("|", $json[METADATA_METADATA][METADATA_CIPHERTEXT]);
 
-				// we at least need two parts
-				if ((is_array($parts)) && (2 <= count($parts))) {
-					// try all metadata keys
-					foreach ($keys as $key) {
-						// parse the metadata structure
-						$ciphertext = substr(base64_decode($parts[0]), 0, -TAGSIZE);
-						$nonce      = base64_decode($parts[1]);
-						$tag        = substr(base64_decode($parts[0]), -TAGSIZE);
+				// the web UI does not concatenate the ciphertext and the nonce
+				if (1 === count($parts)) {
+					// the metadata nonce field and the concatenated nonce
+					// are typically identical so we can fall back to the
+					// nonce field contained in the metadata
+					$parts[] = $json[METADATA_METADATA][METADATA_NONCE];
+				}
 
-						// migrate GCM nonce to CTR counter,
-						// we don't use GCM so that broken
-						// integrity data do not break the
-						// decryption
-						$nonce = convertGCMtoCTR($nonce, $key, "aes-128-ecb");
+				// try all metadata keys
+				foreach ($keys as $key) {
+					// parse the metadata structure
+					$ciphertext = substr(base64_decode($parts[0]), 0, -TAGSIZE);
+					$nonce      = base64_decode($parts[1]);
+					$tag        = substr(base64_decode($parts[0]), -TAGSIZE);
 
-						// decrypt metadata
-						$metadata = openssl_decrypt($ciphertext,
-						                            "aes-128-ctr",
-						                            $key,
-						                            OPENSSL_RAW_DATA,
-						                            $nonce);
+					// migrate GCM nonce to CTR counter,
+					// we don't use GCM so that broken
+					// integrity data do not break the
+					// decryption
+					$nonce = convertGCMtoCTR($nonce, $key, "aes-128-ecb");
+
+					// decrypt metadata
+					$metadata = openssl_decrypt($ciphertext,
+					                            "aes-128-ctr",
+					                            $key,
+					                            OPENSSL_RAW_DATA,
+					                            $nonce);
+					if (false !== $metadata) {
+						// GZIP-decompress metadata
+						$metadata = @gzdecode($metadata);
 						if (false !== $metadata) {
-							// GZIP-decompress metadata
-							$metadata = @gzdecode($metadata);
-							if (false !== $metadata) {
-								$metadata = json_decode($metadata, true, 4, JSON_OBJECT_AS_ARRAY);
+							$metadata = json_decode($metadata, true, 4, JSON_OBJECT_AS_ARRAY);
 
-								// check the structure of the decrypted metadata
-								if (is_array($metadata) &&
-								    array_key_exists(METADATA_FILES, $metadata) &&
-								    is_array($metadata[METADATA_FILES]) &&
-								    array_key_exists(METADATA_FOLDERS, $metadata) &&
-								    is_array($metadata[METADATA_FOLDERS])) {
-									// handle the file entries
-									foreach ($metadata[METADATA_FILES] as $filename => $element) {
-										if (array_key_exists(METADATA_FILENAME, $element) &&
-										    array_key_exists(METADATA_KEY,      $element) &&
-										    array_key_exists(METADATA_NONCE,    $element)) {
-											$result[$filename] = [INTERMEDIATE_FILENAME => $element[METADATA_FILENAME],
-											                      INTERMEDIATE_KEY      => base64_decode($element[METADATA_KEY]),
-											                      INTERMEDIATE_NONCE    => base64_decode($element[METADATA_NONCE])];
-										}
+							// check the structure of the decrypted metadata
+							if (is_array($metadata) &&
+							    array_key_exists(METADATA_FILES, $metadata) &&
+							    is_array($metadata[METADATA_FILES]) &&
+							    array_key_exists(METADATA_FOLDERS, $metadata) &&
+							    is_array($metadata[METADATA_FOLDERS])) {
+								// handle the file entries
+								foreach ($metadata[METADATA_FILES] as $filename => $element) {
+									if (array_key_exists(METADATA_FILENAME, $element) &&
+									    array_key_exists(METADATA_KEY,      $element) &&
+									    array_key_exists(METADATA_NONCE,    $element)) {
+										$result[$filename] = [INTERMEDIATE_FILENAME => $element[METADATA_FILENAME],
+										                      INTERMEDIATE_KEY      => base64_decode($element[METADATA_KEY]),
+										                      INTERMEDIATE_NONCE    => base64_decode($element[METADATA_NONCE])];
 									}
-
-									// handle the folder entries
-									foreach ($metadata[METADATA_FOLDERS] as $filename => $element) {
-										$result[$filename] = [INTERMEDIATE_FILENAME => $element];
-									}
-
-									// we got everything there is
-									break;
-								} else {
-									debug("decrypted metadata have wrong structure");
 								}
+
+								// handle the folder entries
+								foreach ($metadata[METADATA_FOLDERS] as $filename => $element) {
+									$result[$filename] = [INTERMEDIATE_FILENAME => $element];
+								}
+
+								// we got everything there is
+								break;
 							} else {
-								debug("decrypted metadata are not GZIP compressed");
+								debug("decrypted metadata have wrong structure");
 							}
 						} else {
-							debug("metadata could not be decrypted: ".openssl_error_string());
+							debug("decrypted metadata are not GZIP compressed");
 						}
+					} else {
+						debug("metadata could not be decrypted: ".openssl_error_string());
 					}
-				} else {
-					debug("encrypted metadata have wrong structure");
 				}
 			} else {
 				debug("metadata entry has wrong structure");
